@@ -46,6 +46,7 @@ class SampleConfig:
         cell_m: Grid size in metres; at most one reading per cell is kept.
         max_road_distance_m: Maximum distance to the nearest car-drivable OSM way.
         coordinate_decimals: Decimals kept for latitude and longitude (5 is about 1 m).
+        label_decimals: Decimals kept for label_continuous; label_discrete is derived from the rounded value.
         seed: Seed for choosing the reading kept per cell.
     """
 
@@ -58,6 +59,7 @@ class SampleConfig:
     cell_m: float = 10.0
     max_road_distance_m: float = float(MAX_POINT_DISTANCE_M)
     coordinate_decimals: int = 5
+    label_decimals: int = 3
     seed: int = 0
 
     def __post_init__(self) -> None:

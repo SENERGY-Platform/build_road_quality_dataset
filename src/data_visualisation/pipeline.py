@@ -44,7 +44,7 @@ def build_visualisation_sample(settings: config.SampleConfig = config.SampleConf
     readings = _step("single_pass", thin_to_single_pass(readings, settings.cell_m,
                                                         np.random.default_rng(settings.seed)))
     readings = _step("outside_excluded_areas", outside_excluded_areas(readings, paths.excluded_areas))
-    labelled_readings = add_labels(readings, load_winner_model(paths.winner_model))
+    labelled_readings = add_labels(readings, load_winner_model(paths.winner_model), settings.label_decimals)
     sample = anonymise(labelled_readings, settings.coordinate_decimals)
     return sample, rows_after_step
 

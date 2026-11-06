@@ -37,7 +37,7 @@ The package reads the existing inputs in place and copies nothing. Each input is
 | 5 | `area.on_car_roads` | `on_car_roads` | Keeps readings with a car-drivable OSM way within `max_road_distance_m` (see below). |
 | 6 | `privacy.thin_to_single_pass` | `single_pass` | Keeps one random reading per `cell_m` grid cell (see below). |
 | 7 | `area.outside_excluded_areas` | `outside_excluded_areas` | Drops readings inside the polygons of `excluded_areas.geojson` (see below). |
-| 8 | `inference.add_labels` | – | Computes the score features and predicts `label_continuous`, then derives `label_discrete` from it. |
+| 8 | `inference.add_labels` | – | Computes the score features, predicts `label_continuous` and rounds it to `label_decimals`, then derives `label_discrete` from the rounded value. |
 | 9 | `privacy.anonymise` | – | Reduces the readings to the published columns and sorts them from good to bad. |
 
 `pipeline.write_sample` then writes the output files.
@@ -95,8 +95,8 @@ The output is written to `output_dir`, by default `data/data_visualisation/outpu
 |---|---|---|
 | `date` | `Datum` | Day of the measurement (`YYYY-MM-DD`). The time of day is removed. |
 | `latitude`, `longitude` | `Breitengrad`, `Längengrad` | Position, rounded to `coordinate_decimals` (5 decimals, about 1 m). |
-| `label_continuous` | `Kontinuierliches Label` | Raw regression output of the winning model. It can lie slightly outside 0 to 2. |
-| `label_discrete` | `Diskretes Label` | Class from `label_continuous` with the evaluation thresholds: `0` good (< 0.5), `1` medium (< 1.5), `2` bad. |
+| `label_continuous` | `Kontinuierliches Label` | Regression output of the winning model, rounded to `label_decimals` (3 decimals). It can lie slightly outside 0 to 2. |
+| `label_discrete` | `Diskretes Label` | Class from the rounded `label_continuous` with the evaluation thresholds: `0` good (< 0.5), `1` medium (< 1.5), `2` bad. A prediction just below a threshold, such as 0.4997, is published as 0.5 and therefore as the higher class. |
 
 - **Column names.** `COLUMN_NAMES` in `config.py` maps every published column to its name per language. A language added there gets its own file, `road_quality_points_<language>.csv`.
 - **Same format.** Only the column names differ. Both files are UTF-8 and use commas as separators and points as decimal marks, so map tools read them alike.

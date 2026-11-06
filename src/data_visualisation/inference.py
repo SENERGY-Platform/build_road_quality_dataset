@@ -26,13 +26,15 @@ def winner_run_id(model_dir: Path) -> str:
     return reproducibility["best_trial_run_id"]
 
 
-def add_labels(readings: pd.DataFrame, model: XGBRegressor) -> pd.DataFrame:
+def add_labels(readings: pd.DataFrame, model: XGBRegressor, decimals: int) -> pd.DataFrame:
     """Add the score features, the continuous prediction and the class 0/1/2 (good/medium/bad) derived from it.
 
-    Features are passed in the order stored in the model, which XGBoost checks by name.
+    Features are passed in the order stored in the model, which XGBoost checks by name. The prediction
+    is rounded to ``decimals`` before the class is derived, so a published value such as 0.5 never
+    carries the class of 0.4997.
     """
     labelled = add_scores(readings)
     prediction = model.predict(labelled[model.get_booster().feature_names])
-    labelled["label_continuous"] = prediction.astype(float)
+    labelled["label_continuous"] = prediction.astype(float).round(decimals)
     labelled["label_discrete"] = label_discrete_from_continuous(labelled["label_continuous"])
     return labelled

@@ -182,10 +182,17 @@ class InferenceTest(unittest.TestCase):
     def test_labels_use_model_feature_order_and_discrete_follows_continuous(self):
         rng = np.random.default_rng(2)
         df = _readings("a", "2025-07-01 10:00:00", 40).assign(vibration_x=rng.uniform(0, 1, 40))
-        labelled = add_labels(df, _tiny_model())
+        labelled = add_labels(df, _tiny_model(), decimals=3)
         expected = np.digitize(labelled["label_continuous"], [0.5, 1.5])
         self.assertEqual(labelled["label_discrete"].tolist(), expected.tolist())
         self.assertEqual(set(labelled["label_discrete"]), {0, 1, 2})
+
+    def test_continuous_label_is_rounded_before_the_class_is_derived(self):
+        model = _tiny_model()
+        model.predict = lambda features: np.array([0.4996, 1.4994, 1.23456])
+        labelled = add_labels(_readings("a", "2025-07-01 10:00:00", 3), model, decimals=3)
+        self.assertEqual(labelled["label_continuous"].tolist(), [0.5, 1.499, 1.235])
+        self.assertEqual(labelled["label_discrete"].tolist(), [1, 1, 1])
 
 
 class PipelineTest(unittest.TestCase):
@@ -233,6 +240,7 @@ class PipelineTest(unittest.TestCase):
         english, german = (pd.read_csv(path) for path in csv_paths)
         self.assertEqual([path.name for path in csv_paths], ["road_quality_points_en.csv", "road_quality_points_de.csv"])
         self.assertEqual(english.columns.tolist(), config.OUTPUT_COLUMNS)
+        self.assertTrue(english["label_continuous"].equals(english["label_continuous"].round(settings.label_decimals)))
         self.assertEqual(german.columns.tolist(), [config.COLUMN_NAMES["de"][c] for c in config.OUTPUT_COLUMNS])
         self.assertTrue(german.set_axis(english.columns, axis=1).equals(english))
         summary = json.loads(summary_path.read_text())
