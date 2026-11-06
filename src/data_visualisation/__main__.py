@@ -30,7 +30,7 @@ def _field_descriptions(cls: type) -> dict[str, str]:
 
 def parse_args(argv: list[str] | None = None) -> tuple[config.SampleConfig, config.SamplePaths]:
     """Settings and paths from the command line. Fields must convert from a string, such as int, float or Path."""
-    parser = argparse.ArgumentParser(description="Write an anonymised sample of car readings on roads around Leipzig.",
+    parser = argparse.ArgumentParser(description="Write an anonymised sample of winner-model road-quality labels.",
                                      formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     for option_class in OPTION_CLASSES:
         group = parser.add_argument_group(option_class.__name__)
@@ -50,7 +50,8 @@ def main(argv: list[str] | None = None) -> None:
     sample, rows_after_step = build_visualisation_sample(settings, paths)
     for step, rows in rows_after_step.items():
         print(f"{step:>22}: {rows:>7} readings")
-    print(f"{'published':>22}: {len(sample):>7} points")
+    points_per_class = sample["label_discrete"].value_counts().sort_index().to_dict()
+    print(f"{'published':>22}: {len(sample):>7} points, classes {points_per_class}")
     for path in write_sample(sample, rows_after_step, settings, paths):
         print(f"  wrote {path.relative_to(config.PROJECT_ROOT) if path.is_relative_to(config.PROJECT_ROOT) else path}")
 

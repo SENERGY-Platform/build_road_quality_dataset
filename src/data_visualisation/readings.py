@@ -8,18 +8,18 @@ from pathlib import Path
 import pandas as pd
 
 from src.ds_building.manual_labels.utils import load_data
-from src.model_building.features.features import SPEED_COLUMN
+from src.model_building.features.features import SPEED_COLUMN, VIBRATION_COLUMNS
 from src.project_config import MIN_SPEED_KMH, VEHICLE_TYPE
 
 # Raw column -> sample column. Everything else in the raw files (device model, OS, compass, ...) is never read.
 # The device hash is needed to split trips and is dropped before publishing.
 RAW_COLUMNS = {"deviceHash": "device", "timestamp": "timestamp", "lat": "latitude", "lon": "longitude",
-               SPEED_COLUMN: SPEED_COLUMN}
-NUMERIC_COLUMNS = ["latitude", "longitude", SPEED_COLUMN]
+               **{sensor_column: sensor_column for sensor_column in VIBRATION_COLUMNS + [SPEED_COLUMN]}}
+NUMERIC_COLUMNS = ["latitude", "longitude", *VIBRATION_COLUMNS, SPEED_COLUMN]
 
 
 def load_car_readings(raw_dir: Path) -> pd.DataFrame:
-    """Readings of VEHICLE_TYPE from all CSVs in ``raw_dir``, reduced to device, time, position and speed.
+    """Readings of VEHICLE_TYPE from all CSVs in ``raw_dir``, reduced to device, time, position and sensor values.
 
     Readings without a device hash are grouped as one ``unknown`` device. Rows with a missing or
     non-numeric value are dropped.

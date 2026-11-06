@@ -6,15 +6,19 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from xgboost import XGBRegressor
 
 from src.data_visualisation import config
 from src.data_visualisation.__main__ import parse_args
 from src.data_visualisation.area import on_car_roads, within_radius
 from src.data_visualisation.geo import distance_m
+from src.data_visualisation.inference import add_labels
 from src.data_visualisation.junctions import load_junctions
 from src.data_visualisation.pipeline import build_visualisation_sample, write_sample
 from src.data_visualisation.privacy import anonymise, cut_at_junctions, thin_to_single_pass, trip_ids
 
+FEATURES = ["vibration_x", "vibration_y", "vibration_z", "speed", "vibration_magnitude",
+            "score_mild", "score_standard", "score_strict"]
 LAT0, LON0 = config.LEIPZIG_MARKET_SQUARE
 STEP_LAT = 100 / 111_195   # about 100 m northwards
 
@@ -37,6 +41,15 @@ def _way(way_id: int, highway: str, points: list[tuple[float, float]]) -> dict:
     """One OSM way as returned by Overpass with ``out tags geom``."""
     return {"type": "way", "id": way_id, "tags": {"highway": highway},
             "geometry": [{"lat": lat, "lon": lon} for lat, lon in points]}
+
+
+def _tiny_model() -> XGBRegressor:
+    """A small regressor that predicts all three classes, fitted with the features in reverse order."""
+    rng = np.random.default_rng(0)
+    x = pd.DataFrame(rng.uniform(0, 1, size=(60, len(FEATURES))), columns=FEATURES[::-1])
+    model = XGBRegressor(n_estimators=20, max_depth=2)
+    model.fit(x, x["vibration_x"] * 2)
+    return model
 
 
 class DistanceTest(unittest.TestCase):
@@ -117,13 +130,27 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(len(kept), 3)
         self.assertTrue({5, 6} <= set(kept.index))
 
-    def test_anonymise_keeps_only_date_and_rounded_position_in_sorted_order(self):
+    def test_anonymise_keeps_only_date_rounded_position_and_labels_in_sorted_order(self):
         df = _readings("a", "2025-07-01 23:59:58", 2).iloc[::-1]
-        df = df.assign(latitude=df["latitude"] + 0.0000049)
+        df = df.assign(label_continuous=[0.2, 0.3], label_discrete=[0, 0], latitude=df["latitude"] + 0.0000049)
         out = anonymise(df, decimals=5)
         self.assertEqual(out.columns.tolist(), config.OUTPUT_COLUMNS)
         self.assertEqual(out["date"].tolist(), ["2025-07-01", "2025-07-01"])
         self.assertEqual(out["latitude"].tolist(), sorted(np.round(df["latitude"], 5)))
+
+    def test_anonymise_puts_good_first_and_bad_last_so_bad_is_drawn_on_top(self):
+        df = _readings("a", "2025-07-01 10:00:00", 3).assign(label_continuous=[1.7, 0.2, 1.0], label_discrete=[2, 0, 1])
+        self.assertEqual(anonymise(df, decimals=5)["label_discrete"].tolist(), [0, 1, 2])
+
+
+class InferenceTest(unittest.TestCase):
+    def test_labels_use_model_feature_order_and_discrete_follows_continuous(self):
+        rng = np.random.default_rng(2)
+        df = _readings("a", "2025-07-01 10:00:00", 40).assign(vibration_x=rng.uniform(0, 1, 40))
+        labelled = add_labels(df, _tiny_model())
+        expected = np.digitize(labelled["label_continuous"], [0.5, 1.5])
+        self.assertEqual(labelled["label_discrete"].tolist(), expected.tolist())
+        self.assertEqual(set(labelled["label_discrete"]), {0, 1, 2})
 
 
 class PipelineTest(unittest.TestCase):
@@ -147,11 +174,16 @@ class PipelineTest(unittest.TestCase):
                 _way(3, "residential", [points[29], side])]
         (self.tmp / "payloads").mkdir()
         (self.tmp / "payloads" / "batch.json").write_text(json.dumps({"points": [], "elements": ways}))
+        self.model_dir = self.tmp / "model"
+        (self.model_dir / "extra_files").mkdir(parents=True)
+        _tiny_model().save_model(self.model_dir / "model.ubj")
+        (self.model_dir / "extra_files" / "reproducibility.json").write_text(json.dumps({"best_trial_run_id": "run1"}))
 
     def test_sample_holds_moving_car_readings_between_the_junctions_and_writes_all_files(self):
         settings = config.SampleConfig()
         paths = config.SamplePaths(raw_dir=self.tmp / "raw", road_locations=self.tmp / "roads.parquet",
-                                   payload_dir=self.tmp / "payloads", output_dir=self.tmp / "out")
+                                   payload_dir=self.tmp / "payloads", winner_model=self.model_dir,
+                                   output_dir=self.tmp / "out")
         sample, counts = build_visualisation_sample(settings, paths)
         csv_path, summary_path = write_sample(sample, counts, settings, paths)
         self.assertEqual(counts["car_readings"], 31)
@@ -161,6 +193,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(pd.read_csv(csv_path).columns.tolist(), config.OUTPUT_COLUMNS)
         summary = json.loads(summary_path.read_text())
         self.assertEqual(summary["rows_after_step"], counts)
+        self.assertEqual(summary["winner_run_id"], "run1")
 
 
 class CliTest(unittest.TestCase):

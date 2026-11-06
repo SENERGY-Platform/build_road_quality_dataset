@@ -1,7 +1,7 @@
 # Visualisation Sample
 
-This package writes an anonymised sample of car readings on roads around Leipzig for map visualisations, for example in kepler.gl.
-It publishes one point per measurement.
+This package writes an anonymised sample of road-quality labels for map visualisations, for example in kepler.gl.
+It predicts the label of single street measurements with the winning model of the model study and publishes one point per measurement.
 Aggregating points, for example into hexagons, is left to the visualisation tool.
 
 ## Entry Point
@@ -21,6 +21,7 @@ The package reads the existing inputs in place and copies nothing. Each input is
 - `raw_dir`, `data/molewa/raw/`: raw street measurements, as used by the dataset-building pipelines.
 - `road_locations`, `data/open_street_map/label_steps/labeled_location_data/labeled_locations.parquet`: crawled locations with a car-drivable OSM way nearby, written by the OSM pipeline.
 - `payload_dir`, `data/open_street_map/label_steps/raw_api_data/payloads/`: Overpass responses saved by the OSM pipeline, used for the street junctions.
+- `winner_model`, `data/analytics/input/winner_model/`: the logged MLflow package of the winning configuration (XGBoost).
 
 ## Steps
 
@@ -28,13 +29,14 @@ The package reads the existing inputs in place and copies nothing. Each input is
 
 | Step | Function | Count key | What it does |
 |---|---|---|---|
-| 1 | `readings.load_car_readings` | `car_readings` | Reads all raw CSVs and keeps car readings. Only device, timestamp, position and speed are kept. |
+| 1 | `readings.load_car_readings` | `car_readings` | Reads all raw CSVs and keeps car readings. Only device, timestamp, position, vibration and speed are kept. |
 | 2 | `privacy.cut_at_junctions` | `cut_at_junctions` | Keeps each trip only between its first and last street junction (see below). |
 | 3 | `readings.keep_moving` | `moving` | Keeps readings faster than `MIN_SPEED_KMH`, the threshold used for training. |
 | 4 | `area.within_radius` | `within_radius` | Keeps readings within `radius_km` of the centre `centre_lat`, `centre_lon`, by default Leipzig's market square. |
 | 5 | `area.on_car_roads` | `on_car_roads` | Keeps readings with a car-drivable OSM way within `max_road_distance_m` (see below). |
 | 6 | `privacy.thin_to_single_pass` | `single_pass` | Keeps one random reading per `cell_m` grid cell (see below). |
-| 7 | `privacy.anonymise` | – | Reduces the readings to the published columns and sorts them by date and position. |
+| 7 | `inference.add_labels` | – | Computes the score features and predicts `label_continuous`, then derives `label_discrete` from it. |
+| 8 | `privacy.anonymise` | – | Reduces the readings to the published columns and sorts them from good to bad. |
 
 `pipeline.write_sample` then writes the output files.
 
@@ -80,16 +82,23 @@ The output is written to `output_dir`, by default `data/data_visualisation/outpu
 |---|---|
 | `date` | Day of the measurement (`YYYY-MM-DD`). The time of day is removed. |
 | `latitude`, `longitude` | Position, rounded to `coordinate_decimals` (5 decimals, about 1 m). |
+| `label_continuous` | Raw regression output of the winning model. It can lie slightly outside 0 to 2. |
+| `label_discrete` | Class from `label_continuous` with the evaluation thresholds: `0` good (< 0.5), `1` medium (< 1.5), `2` bad. |
 
-The rows are sorted by date and position, so their order no longer follows the drives. Sorting keeps the output reproducible, and there is no seed that could be used to undo it.
+The rows are sorted by class from good to bad, then by date and position, so their order no longer follows the drives.
+
+- **Drawing order.** Map tools such as kepler.gl draw points in row order. Where points overlap when zoomed out, bad lies on top of medium, and medium on top of good.
+- **Sorting, not shuffling.** Sorting keeps the output reproducible, and there is no seed that could be used to undo it.
 
 `road_quality_points_summary.json` records:
 
+- the MLflow run id of the model;
 - the settings used;
 - the readings left after each step.
 
 ## Limitations
 
+- Many sample readings were part of the winner's training data, so the map looks better than the model's held-out performance. Use the model study for accuracy claims, not this sample.
 - Within the radius, almost all readings come from two devices. The covered roads still show where those drivers went.
 - Where coverage of a street begins at a junction, a trip end can be narrowed down to the streets branching off there. That is a neighbourhood, not an address.
 - Junctions are only known near crawled locations, because the payloads hold the ways around those locations only.

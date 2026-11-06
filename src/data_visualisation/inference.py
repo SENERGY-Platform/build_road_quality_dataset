@@ -1,0 +1,38 @@
+# Copyright (c) 2026 InfAI (CC SES)
+"""Road-quality labels from the winning model."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pandas as pd
+from xgboost import XGBRegressor
+
+from src.model_building.features.features import add_scores, label_discrete_from_continuous
+
+
+def load_winner_model(model_dir: Path) -> XGBRegressor:
+    """The fitted regressor of the logged MLflow model package in ``model_dir``."""
+    model = XGBRegressor()
+    model.load_model(model_dir / "model.ubj")
+    model.set_params(device="cpu")   # trained on a GPU; prediction on CPU gives the same trees
+    return model
+
+
+def winner_run_id(model_dir: Path) -> str:
+    """MLflow run id of the trial the model package belongs to."""
+    reproducibility = json.loads((model_dir / "extra_files" / "reproducibility.json").read_text())
+    return reproducibility["best_trial_run_id"]
+
+
+def add_labels(readings: pd.DataFrame, model: XGBRegressor) -> pd.DataFrame:
+    """Add the score features, the continuous prediction and the class 0/1/2 (good/medium/bad) derived from it.
+
+    Features are passed in the order stored in the model, which XGBoost checks by name.
+    """
+    labelled = add_scores(readings)
+    prediction = model.predict(labelled[model.get_booster().feature_names])
+    labelled["label_continuous"] = prediction.astype(float)
+    labelled["label_discrete"] = label_discrete_from_continuous(labelled["label_continuous"])
+    return labelled

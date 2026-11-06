@@ -86,18 +86,21 @@ def thin_to_single_pass(readings: pd.DataFrame, cell_m: float, rng: np.random.Ge
 
 
 def anonymise(readings: pd.DataFrame, decimals: int) -> pd.DataFrame:
-    """Keep only date and rounded position; sort so the row order no longer follows the drives.
+    """Keep only date, rounded position and the two labels; sort so the row order no longer follows the drives.
 
-    Device and time of day are dropped, the date stays to show when the road was driven. Rows are
-    sorted by date and position. Sorting instead of shuffling keeps the output reproducible without
-    a seed to invert.
+    Device and time of day are dropped, the date stays to show when the road was in that state. Rows are
+    sorted by class from good to bad, then by date and position. Map tools such as kepler.gl draw points
+    in row order, so overlapping bad points stay on top when zoomed out. Sorting instead of shuffling
+    keeps the output reproducible without a seed to invert.
     """
     published = pd.DataFrame({
         "date": readings["timestamp"].dt.strftime("%Y-%m-%d"),
         "latitude": readings["latitude"].round(decimals),
         "longitude": readings["longitude"].round(decimals),
+        "label_continuous": readings["label_continuous"],
+        "label_discrete": readings["label_discrete"],
     })
-    sort_order = ["date", "latitude", "longitude"]
+    sort_order = ["label_discrete", "date", "latitude", "longitude"]
     # Dropping the old index removes the last trace of the order in which the readings were taken.
     sorted_rows = published.sort_values(sort_order).reset_index(drop=True)
     return sorted_rows[OUTPUT_COLUMNS]

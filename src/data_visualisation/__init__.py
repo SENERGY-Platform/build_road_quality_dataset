@@ -1,5 +1,5 @@
 # Copyright (c) 2026 InfAI (CC SES)
-"""Anonymised sample of car readings on roads around Leipzig for map visualisations such as kepler.gl.
+"""Anonymised sample of winner-model road-quality labels for map visualisations such as kepler.gl.
 
 Run with ``uv run python -m src.data_visualisation``; README.md describes the steps.
 """

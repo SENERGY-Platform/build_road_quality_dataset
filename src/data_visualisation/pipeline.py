@@ -12,6 +12,7 @@ import pandas as pd
 
 from src.data_visualisation import config
 from src.data_visualisation.area import on_car_roads, within_radius
+from src.data_visualisation.inference import add_labels, load_winner_model, winner_run_id
 from src.data_visualisation.junctions import load_junctions
 from src.data_visualisation.privacy import anonymise, cut_at_junctions, thin_to_single_pass
 from src.data_visualisation.readings import keep_moving, load_car_readings
@@ -41,13 +42,14 @@ def build_visualisation_sample(settings: config.SampleConfig = config.SampleConf
     readings = _step("on_car_roads", on_car_roads(readings, paths.road_locations, settings.max_road_distance_m))
     readings = _step("single_pass", thin_to_single_pass(readings, settings.cell_m,
                                                         np.random.default_rng(settings.seed)))
-    sample = anonymise(readings, settings.coordinate_decimals)
+    labelled_readings = add_labels(readings, load_winner_model(paths.winner_model))
+    sample = anonymise(labelled_readings, settings.coordinate_decimals)
     return sample, rows_after_step
 
 
 def write_sample(sample: pd.DataFrame, rows_after_step: dict[str, int], settings: config.SampleConfig,
                  paths: config.SamplePaths = config.SamplePaths()) -> list[Path]:
-    """Write the sample CSV and a JSON summary of settings and row counts.
+    """Write the sample CSV and a JSON summary of model, settings and row counts.
 
     Returns the paths of the CSV and of the summary.
     """
@@ -56,6 +58,7 @@ def write_sample(sample: pd.DataFrame, rows_after_step: dict[str, int], settings
     sample.to_csv(sample_file, index=False)
 
     summary_file = paths.output_dir / config.SUMMARY_FILE
-    summary = {"settings": asdict(settings), "rows_after_step": rows_after_step}
+    summary = {"winner_run_id": winner_run_id(paths.winner_model), "settings": asdict(settings),
+               "rows_after_step": rows_after_step}
     summary_file.write_text(json.dumps(summary, indent=2) + "\n")
     return [sample_file, summary_file]

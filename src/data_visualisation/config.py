@@ -14,7 +14,7 @@ OSM_STEPS_DIR = PROJECT_ROOT / "data" / "open_street_map" / "label_steps"
 
 SAMPLE_FILE = "road_quality_points.csv"
 SUMMARY_FILE = "road_quality_points_summary.json"
-OUTPUT_COLUMNS = ["date", "latitude", "longitude"]
+OUTPUT_COLUMNS = ["date", "latitude", "longitude", "label_continuous", "label_discrete"]
 
 # (lat, lon) of Leipzig's market square in the historic city centre; the default centre of the sample area.
 LEIPZIG_MARKET_SQUARE = (51.3405, 12.3747)
@@ -72,10 +72,12 @@ class SamplePaths:
         raw_dir: Raw street measurements, as used by the dataset-building pipelines.
         road_locations: Locations with a car-drivable OSM way nearby, written by the OSM pipeline.
         payload_dir: Overpass responses saved by the OSM pipeline, with the geometry of the ways.
+        winner_model: Logged MLflow package of the winning configuration of the model study.
         output_dir: Folder the sample and its summary are written to.
     """
 
     raw_dir: Path = PROJECT_ROOT / "data" / "molewa" / "raw"
     road_locations: Path = OSM_STEPS_DIR / "labeled_location_data" / "labeled_locations.parquet"
     payload_dir: Path = OSM_STEPS_DIR / "raw_api_data" / "payloads"
+    winner_model: Path = PROJECT_ROOT / "data" / "analytics" / "input" / "winner_model"
     output_dir: Path = PROJECT_ROOT / "data" / "data_visualisation" / "output"
