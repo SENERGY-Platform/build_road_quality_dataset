@@ -1,5 +1,5 @@
 # Copyright (c) 2026 InfAI (CC SES)
-"""Privacy steps: cut trip ends back to junctions, reduce to the published columns."""
+"""Privacy steps: cut trip ends back to junctions, cap the point density, reduce to the published columns."""
 
 from __future__ import annotations
 
@@ -69,6 +69,20 @@ def cut_at_junctions(readings: pd.DataFrame, junctions: np.ndarray, min_m: float
     # Trips without such a junction get NaN here, and every comparison with NaN is False.
     between_the_junctions = (metres_from_trip_start >= first_junction_at) & (metres_from_trip_start <= last_junction_at)
     return readings.loc[in_trip_order.index[between_the_junctions.to_numpy()]]
+
+
+def thin_to_single_pass(readings: pd.DataFrame, cell_m: float, rng: np.random.Generator) -> pd.DataFrame:
+    """Keep one random reading per ``cell_m`` grid cell, so every road looks driven once at an even pace.
+
+    Otherwise stops, slow manoeuvring and often-driven streets stand out as denser lines.
+    """
+    reading_x, reading_y = to_metres(readings["latitude"], readings["longitude"])
+    grid_cell = pd.DataFrame({"column": np.floor(reading_x / cell_m), "row": np.floor(reading_y / cell_m)},
+                             index=readings.index)
+    # After shuffling, the first reading of each cell is a random one.
+    shuffled_grid_cell = grid_cell.sample(frac=1, random_state=rng)
+    one_reading_per_cell = shuffled_grid_cell.groupby(["column", "row"]).head(1).index
+    return readings.loc[one_reading_per_cell]
 
 
 def anonymise(readings: pd.DataFrame, decimals: int) -> pd.DataFrame:

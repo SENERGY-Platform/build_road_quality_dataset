@@ -33,7 +33,8 @@ The package reads the existing inputs in place and copies nothing. Each input is
 | 3 | `readings.keep_moving` | `moving` | Keeps readings faster than `MIN_SPEED_KMH`, the threshold used for training. |
 | 4 | `area.within_radius` | `within_radius` | Keeps readings within `radius_km` of the centre `centre_lat`, `centre_lon`, by default Leipzig's market square. |
 | 5 | `area.on_car_roads` | `on_car_roads` | Keeps readings with a car-drivable OSM way within `max_road_distance_m` (see below). |
-| 6 | `privacy.anonymise` | – | Reduces the readings to the published columns and sorts them by date and position. |
+| 6 | `privacy.thin_to_single_pass` | `single_pass` | Keeps one random reading per `cell_m` grid cell (see below). |
+| 7 | `privacy.anonymise` | – | Reduces the readings to the published columns and sorts them by date and position. |
 
 `pipeline.write_sample` then writes the output files.
 
@@ -51,6 +52,14 @@ The start and end points of trips mostly reveal homes and workplaces.
   - A reading within `junction_snap_m` (10 m) of a junction passes it.
   - Trips that pass no such junction are dropped whole.
 - **No gaps.** Only the trip's own readings are removed, so other trips through the same streets keep theirs. The street of a trip end stays uncovered up to the next junction, like any street nobody drove.
+
+### Density Cap
+
+`thin_to_single_pass` keeps one random reading per `cell_m` grid cell, in metres in UTM zone 33N.
+
+- Every road then looks as if it was driven once at an even pace.
+- Stops, slow manoeuvring and frequently driven streets otherwise stand out as denser lines.
+- The choice is seeded with `seed`, so the output is reproducible. Knowing the seed reveals nothing without the raw data.
 
 ### On-Road Filter
 

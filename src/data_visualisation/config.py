@@ -36,8 +36,10 @@ class SampleConfig:
         trip_gap_s: A pause longer than this between two readings of one device starts a new trip.
         junction_min_m: A junction counts only this far along the trip from its start or end.
         junction_snap_m: A reading this close to a junction counts as passing it.
+        cell_m: Grid size in metres; at most one reading per cell is kept.
         max_road_distance_m: Maximum distance to the nearest car-drivable OSM way.
         coordinate_decimals: Decimals kept for latitude and longitude (5 is about 1 m).
+        seed: Seed for choosing the reading kept per cell.
     """
 
     centre_lat: float = LEIPZIG_MARKET_SQUARE[0]
@@ -46,13 +48,16 @@ class SampleConfig:
     trip_gap_s: float = 300.0
     junction_min_m: float = 50.0
     junction_snap_m: float = 10.0
+    cell_m: float = 10.0
     max_road_distance_m: float = float(MAX_POINT_DISTANCE_M)
     coordinate_decimals: int = 5
+    seed: int = 0
 
     def __post_init__(self) -> None:
-        must_be_positive = (self.radius_km, self.trip_gap_s, self.junction_snap_m, self.max_road_distance_m)
+        must_be_positive = (self.radius_km, self.trip_gap_s, self.junction_snap_m, self.max_road_distance_m,
+                            self.cell_m)
         if min(must_be_positive) <= 0 or self.junction_min_m < 0:
-            raise ValueError("Radius, trip gap, junction snap distance and road distance must be positive, "
+            raise ValueError("Radius, trip gap, junction snap distance, road distance and cell size must be positive, "
                              "the junction minimum distance non-negative.")
         if self.max_road_distance_m > MAX_POINT_DISTANCE_M:
             raise ValueError(f"max_road_distance_m cannot exceed {MAX_POINT_DISTANCE_M} m: the OSM pipeline "

@@ -13,7 +13,7 @@ from src.data_visualisation.area import on_car_roads, within_radius
 from src.data_visualisation.geo import distance_m
 from src.data_visualisation.junctions import load_junctions
 from src.data_visualisation.pipeline import build_visualisation_sample, write_sample
-from src.data_visualisation.privacy import anonymise, cut_at_junctions, trip_ids
+from src.data_visualisation.privacy import anonymise, cut_at_junctions, thin_to_single_pass, trip_ids
 
 LAT0, LON0 = config.LEIPZIG_MARKET_SQUARE
 STEP_LAT = 100 / 111_195   # about 100 m northwards
@@ -109,6 +109,14 @@ class TripCutTest(unittest.TestCase):
 
 
 class PublishTest(unittest.TestCase):
+    def test_thinning_keeps_one_reading_per_cell(self):
+        stacked = _readings("a", "2025-07-01 10:00:00", 1).loc[[0] * 5]
+        apart = _readings("a", "2025-07-01 10:01:00", 3).iloc[1:]
+        df = pd.concat([stacked, apart], ignore_index=True)
+        kept = thin_to_single_pass(df, cell_m=10, rng=np.random.default_rng(0))
+        self.assertEqual(len(kept), 3)
+        self.assertTrue({5, 6} <= set(kept.index))
+
     def test_anonymise_keeps_only_date_and_rounded_position_in_sorted_order(self):
         df = _readings("a", "2025-07-01 23:59:58", 2).iloc[::-1]
         df = df.assign(latitude=df["latitude"] + 0.0000049)

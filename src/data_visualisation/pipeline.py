@@ -7,12 +7,13 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from src.data_visualisation import config
 from src.data_visualisation.area import on_car_roads, within_radius
 from src.data_visualisation.junctions import load_junctions
-from src.data_visualisation.privacy import anonymise, cut_at_junctions
+from src.data_visualisation.privacy import anonymise, cut_at_junctions, thin_to_single_pass
 from src.data_visualisation.readings import keep_moving, load_car_readings
 
 
@@ -21,7 +22,8 @@ def build_visualisation_sample(settings: config.SampleConfig = config.SampleConf
     """Return the published sample and the number of readings left after each step.
 
     Trips are cut first, on all car readings including slow ones, because a trip's true start and end
-    are often below the speed threshold or outside the radius.
+    are often below the speed threshold or outside the radius. The density is capped on the readings
+    that would otherwise be published.
     """
     rows_after_step: dict[str, int] = {}
 
@@ -37,6 +39,8 @@ def build_visualisation_sample(settings: config.SampleConfig = config.SampleConf
     readings = _step("within_radius", within_radius(readings, settings.centre_lat, settings.centre_lon,
                                                     settings.radius_km))
     readings = _step("on_car_roads", on_car_roads(readings, paths.road_locations, settings.max_road_distance_m))
+    readings = _step("single_pass", thin_to_single_pass(readings, settings.cell_m,
+                                                        np.random.default_rng(settings.seed)))
     sample = anonymise(readings, settings.coordinate_decimals)
     return sample, rows_after_step
 
