@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from src.data_visualisation import config
-from src.data_visualisation.area import on_car_roads, within_radius
+from src.data_visualisation.area import on_car_roads, outside_excluded_areas, within_radius
 from src.data_visualisation.inference import add_labels, load_winner_model, winner_run_id
 from src.data_visualisation.junctions import load_junctions
 from src.data_visualisation.privacy import anonymise, cut_at_junctions, thin_to_single_pass
@@ -24,7 +24,8 @@ def build_visualisation_sample(settings: config.SampleConfig = config.SampleConf
 
     Trips are cut first, on all car readings including slow ones, because a trip's true start and end
     are often below the speed threshold or outside the radius. The density is capped on the readings
-    that would otherwise be published.
+    that would otherwise be published. Excluded areas are removed after it, so the readings kept
+    elsewhere do not depend on them.
     """
     rows_after_step: dict[str, int] = {}
 
@@ -42,6 +43,7 @@ def build_visualisation_sample(settings: config.SampleConfig = config.SampleConf
     readings = _step("on_car_roads", on_car_roads(readings, paths.road_locations, settings.max_road_distance_m))
     readings = _step("single_pass", thin_to_single_pass(readings, settings.cell_m,
                                                         np.random.default_rng(settings.seed)))
+    readings = _step("outside_excluded_areas", outside_excluded_areas(readings, paths.excluded_areas))
     labelled_readings = add_labels(readings, load_winner_model(paths.winner_model))
     sample = anonymise(labelled_readings, settings.coordinate_decimals)
     return sample, rows_after_step

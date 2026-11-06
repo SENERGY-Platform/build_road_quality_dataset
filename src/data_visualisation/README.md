@@ -21,6 +21,7 @@ The package reads the existing inputs in place and copies nothing. Each input is
 - `raw_dir`, `data/molewa/raw/`: raw street measurements, as used by the dataset-building pipelines.
 - `road_locations`, `data/open_street_map/label_steps/labeled_location_data/labeled_locations.parquet`: crawled locations with a car-drivable OSM way nearby, written by the OSM pipeline.
 - `payload_dir`, `data/open_street_map/label_steps/raw_api_data/payloads/`: Overpass responses saved by the OSM pipeline, used for the street junctions.
+- `excluded_areas`, `data/data_visualisation/input/excluded_areas.geojson`: areas never to publish, see below.
 - `winner_model`, `data/analytics/input/winner_model/`: the logged MLflow package of the winning configuration (XGBoost).
 
 ## Steps
@@ -35,12 +36,14 @@ The package reads the existing inputs in place and copies nothing. Each input is
 | 4 | `area.within_radius` | `within_radius` | Keeps readings within `radius_km` of the centre `centre_lat`, `centre_lon`, by default Leipzig's market square. |
 | 5 | `area.on_car_roads` | `on_car_roads` | Keeps readings with a car-drivable OSM way within `max_road_distance_m` (see below). |
 | 6 | `privacy.thin_to_single_pass` | `single_pass` | Keeps one random reading per `cell_m` grid cell (see below). |
-| 7 | `inference.add_labels` | – | Computes the score features and predicts `label_continuous`, then derives `label_discrete` from it. |
-| 8 | `privacy.anonymise` | – | Reduces the readings to the published columns and sorts them from good to bad. |
+| 7 | `area.outside_excluded_areas` | `outside_excluded_areas` | Drops readings inside the polygons of `excluded_areas.geojson` (see below). |
+| 8 | `inference.add_labels` | – | Computes the score features and predicts `label_continuous`, then derives `label_discrete` from it. |
+| 9 | `privacy.anonymise` | – | Reduces the readings to the published columns and sorts them from good to bad. |
 
 `pipeline.write_sample` then writes the output files.
 
 Trips are cut before the speed and area filters, because a trip's real start and end are often below the speed threshold or outside the radius.
+Excluded areas are removed after the density cap, so the readings kept elsewhere do not depend on them.
 
 ### Cutting Trips at Junctions
 
@@ -54,6 +57,16 @@ The start and end points of trips mostly reveal homes and workplaces.
   - A reading within `junction_snap_m` (10 m) of a junction passes it.
   - Trips that pass no such junction are dropped whole.
 - **No gaps.** Only the trip's own readings are removed, so other trips through the same streets keep theirs. The street of a trip end stays uncovered up to the next junction, like any street nobody drove.
+
+### Excluded Areas
+
+Some streets stay too telling even after the junction cut, for example the streets around a driver's home. `excluded_areas.geojson` lists them as polygons, and every reading inside a polygon or on its border is dropped.
+
+- **Format.** A GeoJSON `FeatureCollection` of `Polygon` or `MultiPolygon` features in longitude and latitude (WGS 84). A `name` property helps to keep track of the areas and is otherwise ignored. A rectangle is a polygon with four corners.
+- **Kept out of git.** The file points at the places it protects, so it lives in the git-ignored `data/` folder and is never committed. Do not copy its coordinates into code, docs or commit messages.
+- **Required.** The pipeline stops if the file is missing, because a sample written without it would publish those places. To exclude nothing, write `{"type": "FeatureCollection", "features": []}` to it.
+- **Checking and editing.** Load the file in kepler.gl next to the sample to see the areas, or draw and export polygons with a GeoJSON editor such as geojson.io.
+- **Corridors.** For a street section, a corridor of about 12 m on each side of the street axis, from junction to junction, removes the section without touching the neighbouring blocks.
 
 ### Density Cap
 

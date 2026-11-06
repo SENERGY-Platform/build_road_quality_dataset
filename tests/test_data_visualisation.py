@@ -10,7 +10,7 @@ from xgboost import XGBRegressor
 
 from src.data_visualisation import config
 from src.data_visualisation.__main__ import parse_args
-from src.data_visualisation.area import on_car_roads, within_radius
+from src.data_visualisation.area import on_car_roads, outside_excluded_areas, within_radius
 from src.data_visualisation.geo import distance_m
 from src.data_visualisation.inference import add_labels
 from src.data_visualisation.junctions import load_junctions
@@ -43,6 +43,18 @@ def _way(way_id: int, highway: str, points: list[tuple[float, float]]) -> dict:
             "geometry": [{"lat": lat, "lon": lon} for lat, lon in points]}
 
 
+def _box(lat_min: float, lat_max: float, lon_min: float = LON0 - 0.001, lon_max: float = LON0 + 0.001) -> dict:
+    """A GeoJSON polygon feature for a latitude/longitude rectangle."""
+    ring = [[lon_min, lat_min], [lon_max, lat_min], [lon_max, lat_max], [lon_min, lat_max], [lon_min, lat_min]]
+    return {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]}}
+
+
+def _write_areas(path: Path, features: list[dict]) -> Path:
+    """Write ``features`` as the GeoJSON FeatureCollection of excluded areas and return ``path``."""
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": features}))
+    return path
+
+
 def _tiny_model() -> XGBRegressor:
     """A small regressor that predicts all three classes, fitted with the features in reverse order."""
     rng = np.random.default_rng(0)
@@ -71,6 +83,23 @@ class AreaTest(unittest.TestCase):
             roads.to_parquet(path)
             self.assertEqual(on_car_roads(df, path, max_distance_m=6).index.tolist(), [0, 1])
             self.assertEqual(on_car_roads(df, path, max_distance_m=4).index.tolist(), [0])
+
+    def test_outside_excluded_areas_drops_readings_inside_or_on_the_border_of_a_polygon(self):
+        df = _readings("a", "2025-07-01 10:00:00", 3)
+        lat = df["latitude"]
+        with tempfile.TemporaryDirectory() as tmp:
+            areas = _write_areas(Path(tmp) / "excluded_areas.geojson",
+                                 [_box(lat[1] - STEP_LAT / 4, lat[1] + STEP_LAT / 4),   # around reading 1
+                                  _box(lat[2], lat[2] + STEP_LAT / 4)])                 # reading 2 on the border
+            self.assertEqual(outside_excluded_areas(df, areas).index.tolist(), [0])
+
+    def test_excluded_areas_file_is_required_and_may_be_empty(self):
+        df = _readings("a", "2025-07-01 10:00:00", 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(FileNotFoundError):
+                outside_excluded_areas(df, Path(tmp) / "excluded_areas.geojson")
+            areas = _write_areas(Path(tmp) / "excluded_areas.geojson", [])
+            self.assertEqual(len(outside_excluded_areas(df, areas)), 3)
 
     def test_config_rejects_a_road_distance_beyond_the_osm_limit(self):
         with self.assertRaises(ValueError):
@@ -155,7 +184,10 @@ class InferenceTest(unittest.TestCase):
 
 class PipelineTest(unittest.TestCase):
     def setUp(self):
-        """Inputs for one 3 km car trip with junctions 100 m after its start and 100 m before its end."""
+        """Inputs for one 3 km car trip with junctions 100 m after its start and 100 m before its end.
+
+        Reading 20 lies in an excluded area.
+        """
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
@@ -174,6 +206,8 @@ class PipelineTest(unittest.TestCase):
                 _way(3, "residential", [points[29], side])]
         (self.tmp / "payloads").mkdir()
         (self.tmp / "payloads" / "batch.json").write_text(json.dumps({"points": [], "elements": ways}))
+        lat20 = car.loc[20, "latitude"]
+        self.areas = _write_areas(self.tmp / "excluded_areas.geojson", [_box(lat20 - STEP_LAT / 4, lat20 + STEP_LAT / 4)])
         self.model_dir = self.tmp / "model"
         (self.model_dir / "extra_files").mkdir(parents=True)
         _tiny_model().save_model(self.model_dir / "model.ubj")
@@ -182,13 +216,14 @@ class PipelineTest(unittest.TestCase):
     def test_sample_holds_moving_car_readings_between_the_junctions_and_writes_all_files(self):
         settings = config.SampleConfig()
         paths = config.SamplePaths(raw_dir=self.tmp / "raw", road_locations=self.tmp / "roads.parquet",
-                                   payload_dir=self.tmp / "payloads", winner_model=self.model_dir,
-                                   output_dir=self.tmp / "out")
+                                   payload_dir=self.tmp / "payloads", excluded_areas=self.areas,
+                                   winner_model=self.model_dir, output_dir=self.tmp / "out")
         sample, counts = build_visualisation_sample(settings, paths)
         csv_path, summary_path = write_sample(sample, counts, settings, paths)
         self.assertEqual(counts["car_readings"], 31)
         self.assertEqual(counts["cut_at_junctions"], 29)
-        self.assertEqual(len(sample), 28)   # readings 1 to 29, one too slow
+        self.assertEqual(counts["outside_excluded_areas"], counts["single_pass"] - 1)
+        self.assertEqual(len(sample), 27)   # readings 1 to 29, one too slow, one excluded
         self.assertEqual(csv_path.name, "road_quality_points.csv")
         self.assertEqual(pd.read_csv(csv_path).columns.tolist(), config.OUTPUT_COLUMNS)
         summary = json.loads(summary_path.read_text())
