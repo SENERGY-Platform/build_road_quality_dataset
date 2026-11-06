@@ -6,7 +6,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.ds_building.open_street_map_data.api.parameter_settings import MAX_POINT_DISTANCE_M
+from src.ds_building.open_street_map_data.api.parameter_settings import (HIGHWAY_ALLOWED_CAR_STREETS,
+                                                                         MAX_POINT_DISTANCE_M)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OSM_STEPS_DIR = PROJECT_ROOT / "data" / "open_street_map" / "label_steps"
@@ -18,6 +19,11 @@ OUTPUT_COLUMNS = ["date", "latitude", "longitude"]
 # (lat, lon) of Leipzig's market square in the historic city centre; the default centre of the sample area.
 LEIPZIG_MARKET_SQUARE = (51.3405, 12.3747)
 
+# Way types that form the street network for junctions. Meeting a driveway or parking aisle (service),
+# a field track or a passing place is no junction a route could branch at.
+NO_JUNCTION_HIGHWAYS = ("service", "track", "passing_place")
+JUNCTION_HIGHWAYS = tuple(highway for highway in HIGHWAY_ALLOWED_CAR_STREETS if highway not in NO_JUNCTION_HIGHWAYS)
+
 
 @dataclass(frozen=True)
 class SampleConfig:
@@ -27,6 +33,9 @@ class SampleConfig:
         centre_lat: Latitude of the centre of the sample area in degrees, by default Leipzig's market square.
         centre_lon: Longitude of the centre of the sample area in degrees, by default Leipzig's market square.
         radius_km: Readings farther than this from the centre are dropped.
+        trip_gap_s: A pause longer than this between two readings of one device starts a new trip.
+        junction_min_m: A junction counts only this far along the trip from its start or end.
+        junction_snap_m: A reading this close to a junction counts as passing it.
         max_road_distance_m: Maximum distance to the nearest car-drivable OSM way.
         coordinate_decimals: Decimals kept for latitude and longitude (5 is about 1 m).
     """
@@ -34,13 +43,17 @@ class SampleConfig:
     centre_lat: float = LEIPZIG_MARKET_SQUARE[0]
     centre_lon: float = LEIPZIG_MARKET_SQUARE[1]
     radius_km: float = 30.0
+    trip_gap_s: float = 300.0
+    junction_min_m: float = 50.0
+    junction_snap_m: float = 10.0
     max_road_distance_m: float = float(MAX_POINT_DISTANCE_M)
     coordinate_decimals: int = 5
 
     def __post_init__(self) -> None:
-        must_be_positive = (self.radius_km, self.max_road_distance_m)
-        if min(must_be_positive) <= 0:
-            raise ValueError("Radius and road distance must be positive.")
+        must_be_positive = (self.radius_km, self.trip_gap_s, self.junction_snap_m, self.max_road_distance_m)
+        if min(must_be_positive) <= 0 or self.junction_min_m < 0:
+            raise ValueError("Radius, trip gap, junction snap distance and road distance must be positive, "
+                             "the junction minimum distance non-negative.")
         if self.max_road_distance_m > MAX_POINT_DISTANCE_M:
             raise ValueError(f"max_road_distance_m cannot exceed {MAX_POINT_DISTANCE_M} m: the OSM pipeline "
                              "only stores locations within that distance of a car-drivable way.")
@@ -53,9 +66,11 @@ class SamplePaths:
     Attributes:
         raw_dir: Raw street measurements, as used by the dataset-building pipelines.
         road_locations: Locations with a car-drivable OSM way nearby, written by the OSM pipeline.
+        payload_dir: Overpass responses saved by the OSM pipeline, with the geometry of the ways.
         output_dir: Folder the sample and its summary are written to.
     """
 
     raw_dir: Path = PROJECT_ROOT / "data" / "molewa" / "raw"
     road_locations: Path = OSM_STEPS_DIR / "labeled_location_data" / "labeled_locations.parquet"
+    payload_dir: Path = OSM_STEPS_DIR / "raw_api_data" / "payloads"
     output_dir: Path = PROJECT_ROOT / "data" / "data_visualisation" / "output"

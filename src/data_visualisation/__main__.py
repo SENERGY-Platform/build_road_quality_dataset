@@ -30,7 +30,7 @@ def _field_descriptions(cls: type) -> dict[str, str]:
 
 def parse_args(argv: list[str] | None = None) -> tuple[config.SampleConfig, config.SamplePaths]:
     """Settings and paths from the command line. Fields must convert from a string, such as int, float or Path."""
-    parser = argparse.ArgumentParser(description="Write a sample of car readings on roads around Leipzig.",
+    parser = argparse.ArgumentParser(description="Write an anonymised sample of car readings on roads around Leipzig.",
                                      formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     for option_class in OPTION_CLASSES:
         group = parser.add_argument_group(option_class.__name__)

@@ -1,6 +1,6 @@
 # Visualisation Sample
 
-This package writes a sample of car readings on roads around Leipzig for map visualisations, for example in kepler.gl.
+This package writes an anonymised sample of car readings on roads around Leipzig for map visualisations, for example in kepler.gl.
 It publishes one point per measurement.
 Aggregating points, for example into hexagons, is left to the visualisation tool.
 
@@ -20,6 +20,7 @@ The package reads the existing inputs in place and copies nothing. Each input is
 
 - `raw_dir`, `data/molewa/raw/`: raw street measurements, as used by the dataset-building pipelines.
 - `road_locations`, `data/open_street_map/label_steps/labeled_location_data/labeled_locations.parquet`: crawled locations with a car-drivable OSM way nearby, written by the OSM pipeline.
+- `payload_dir`, `data/open_street_map/label_steps/raw_api_data/payloads/`: Overpass responses saved by the OSM pipeline, used for the street junctions.
 
 ## Steps
 
@@ -27,13 +28,29 @@ The package reads the existing inputs in place and copies nothing. Each input is
 
 | Step | Function | Count key | What it does |
 |---|---|---|---|
-| 1 | `readings.load_car_readings` | `car_readings` | Reads all raw CSVs and keeps car readings. Only timestamp, position and speed are kept. |
-| 2 | `readings.keep_moving` | `moving` | Keeps readings faster than `MIN_SPEED_KMH`, the threshold used for training. |
-| 3 | `area.within_radius` | `within_radius` | Keeps readings within `radius_km` of the centre `centre_lat`, `centre_lon`, by default Leipzig's market square. |
-| 4 | `area.on_car_roads` | `on_car_roads` | Keeps readings with a car-drivable OSM way within `max_road_distance_m` (see below). |
-| 5 | `privacy.anonymise` | – | Reduces the readings to the published columns and sorts them by date and position. |
+| 1 | `readings.load_car_readings` | `car_readings` | Reads all raw CSVs and keeps car readings. Only device, timestamp, position and speed are kept. |
+| 2 | `privacy.cut_at_junctions` | `cut_at_junctions` | Keeps each trip only between its first and last street junction (see below). |
+| 3 | `readings.keep_moving` | `moving` | Keeps readings faster than `MIN_SPEED_KMH`, the threshold used for training. |
+| 4 | `area.within_radius` | `within_radius` | Keeps readings within `radius_km` of the centre `centre_lat`, `centre_lon`, by default Leipzig's market square. |
+| 5 | `area.on_car_roads` | `on_car_roads` | Keeps readings with a car-drivable OSM way within `max_road_distance_m` (see below). |
+| 6 | `privacy.anonymise` | – | Reduces the readings to the published columns and sorts them by date and position. |
 
 `pipeline.write_sample` then writes the output files.
+
+Trips are cut before the speed and area filters, because a trip's real start and end are often below the speed threshold or outside the radius.
+
+### Cutting Trips at Junctions
+
+The start and end points of trips mostly reveal homes and workplaces.
+
+- **Why not zones around trip ends.** Removing every reading within a radius of a trip end leaves a gap in otherwise covered streets, and the trip end sits in its middle. Such gaps can be found by eye and by algorithm.
+- **Trips.** A trip is a sequence of readings from one device with no pause longer than `trip_gap_s` (300 s). Readings without a device hash count as one device.
+- **Junctions.** `junctions.load_junctions` finds every point where at least three street arms meet, from the saved Overpass payloads. Way types in `JUNCTION_HIGHWAYS` count as streets. Driveways and parking aisles (`service`) and field tracks do not.
+- **The cut.** Each trip keeps its readings from the first junction it passes to the last one.
+  - A junction counts only `junction_min_m` or more along the trip from its start or end, so a trip from a corner house still loses its first metres.
+  - A reading within `junction_snap_m` (10 m) of a junction passes it.
+  - Trips that pass no such junction are dropped whole.
+- **No gaps.** Only the trip's own readings are removed, so other trips through the same streets keep theirs. The street of a trip end stays uncovered up to the next junction, like any street nobody drove.
 
 ### On-Road Filter
 
@@ -65,4 +82,5 @@ The rows are sorted by date and position, so their order no longer follows the d
 ## Limitations
 
 - Within the radius, almost all readings come from two devices. The covered roads still show where those drivers went.
-- Trip starts and ends are published as driven, so they can point at homes and workplaces. Do not publish the sample in this state.
+- Where coverage of a street begins at a junction, a trip end can be narrowed down to the streets branching off there. That is a neighbourhood, not an address.
+- Junctions are only known near crawled locations, because the payloads hold the ways around those locations only.

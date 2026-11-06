@@ -1,11 +1,21 @@
 # Copyright (c) 2026 InfAI (CC SES)
-"""Vectorised great-circle distance."""
+"""Vectorised great-circle distance and planar metre coordinates."""
 
 from __future__ import annotations
 
 import numpy as np
+from pyproj import Transformer
 
 EARTH_RADIUS_M = 6_371_000.0
+# lon/lat -> metres in ETRS89 / UTM zone 33N, the projection the OSM pipeline uses for Leipzig
+_TO_UTM = Transformer.from_crs("EPSG:4326", "EPSG:25833", always_xy=True)
+
+
+def to_metres(lat, lon) -> tuple[np.ndarray, np.ndarray]:
+    """Planar (x, y) in metres for latitudes and longitudes in degrees."""
+    # lists, because pyproj handles a one-element array as a scalar, which NumPy deprecates
+    x, y = _TO_UTM.transform(np.asarray(lon, dtype=float).tolist(), np.asarray(lat, dtype=float).tolist())
+    return np.asarray(x, dtype=float), np.asarray(y, dtype=float)
 
 
 def distance_m(lat, lon, lat0, lon0) -> np.ndarray:

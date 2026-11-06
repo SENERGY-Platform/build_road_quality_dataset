@@ -11,13 +11,18 @@ import pandas as pd
 
 from src.data_visualisation import config
 from src.data_visualisation.area import on_car_roads, within_radius
-from src.data_visualisation.privacy import anonymise
+from src.data_visualisation.junctions import load_junctions
+from src.data_visualisation.privacy import anonymise, cut_at_junctions
 from src.data_visualisation.readings import keep_moving, load_car_readings
 
 
 def build_visualisation_sample(settings: config.SampleConfig = config.SampleConfig(),
                                paths: config.SamplePaths = config.SamplePaths()) -> tuple[pd.DataFrame, dict[str, int]]:
-    """Return the published sample and the number of readings left after each step."""
+    """Return the published sample and the number of readings left after each step.
+
+    Trips are cut first, on all car readings including slow ones, because a trip's true start and end
+    are often below the speed threshold or outside the radius.
+    """
     rows_after_step: dict[str, int] = {}
 
     def _step(name: str, kept_readings: pd.DataFrame) -> pd.DataFrame:
@@ -25,6 +30,9 @@ def build_visualisation_sample(settings: config.SampleConfig = config.SampleConf
         return kept_readings
 
     readings = _step("car_readings", load_car_readings(paths.raw_dir))
+    junctions = load_junctions(paths.payload_dir)
+    readings = _step("cut_at_junctions", cut_at_junctions(readings, junctions, settings.junction_min_m,
+                                                          settings.junction_snap_m, settings.trip_gap_s))
     readings = _step("moving", keep_moving(readings))
     readings = _step("within_radius", within_radius(readings, settings.centre_lat, settings.centre_lon,
                                                     settings.radius_km))

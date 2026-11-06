@@ -11,8 +11,9 @@ from src.data_visualisation import config
 from src.data_visualisation.__main__ import parse_args
 from src.data_visualisation.area import on_car_roads, within_radius
 from src.data_visualisation.geo import distance_m
+from src.data_visualisation.junctions import load_junctions
 from src.data_visualisation.pipeline import build_visualisation_sample, write_sample
-from src.data_visualisation.privacy import anonymise
+from src.data_visualisation.privacy import anonymise, cut_at_junctions, trip_ids
 
 LAT0, LON0 = config.LEIPZIG_MARKET_SQUARE
 STEP_LAT = 100 / 111_195   # about 100 m northwards
@@ -25,6 +26,17 @@ def _readings(device: str, start: str, n: int, lat0: float = LAT0, lon0: float =
         "latitude": lat0 + STEP_LAT * np.arange(n), "longitude": lon0,
         "vibration_x": 1.0, "vibration_y": 2.0, "vibration_z": 10.0, "speed": 30.0,
     })
+
+
+def _junctions_at(df: pd.DataFrame, rows: list[int]) -> np.ndarray:
+    """Junctions at the positions of the given rows of ``df``."""
+    return df.loc[rows, ["latitude", "longitude"]].to_numpy()
+
+
+def _way(way_id: int, highway: str, points: list[tuple[float, float]]) -> dict:
+    """One OSM way as returned by Overpass with ``out tags geom``."""
+    return {"type": "way", "id": way_id, "tags": {"highway": highway},
+            "geometry": [{"lat": lat, "lon": lon} for lat, lon in points]}
 
 
 class DistanceTest(unittest.TestCase):
@@ -52,6 +64,50 @@ class AreaTest(unittest.TestCase):
             config.SampleConfig(max_road_distance_m=10)
 
 
+class JunctionTest(unittest.TestCase):
+    def test_junctions_are_points_with_three_street_arms(self):
+        a, b, c, d, e, f = [(LAT0 + i * STEP_LAT, LON0) for i in range(6)]
+        ways = [_way(1, "residential", [a, b, c]), _way(2, "residential", [b, d]),   # T-junction at b
+                _way(3, "residential", [c, e]),                                       # way 1 continues at c
+                _way(4, "service", [c, f])]                                           # driveway at c
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "batch_1.json").write_text(json.dumps({"points": [], "elements": ways}))
+            (Path(tmp) / "batch_2.json").write_text(json.dumps({"points": [], "elements": [ways[2]]}))   # repeated
+            self.assertEqual(load_junctions(Path(tmp)).tolist(), [list(b)])
+
+
+class TripCutTest(unittest.TestCase):
+    def test_trip_ids_start_a_new_trip_per_device_and_after_a_long_pause(self):
+        a = _readings("a", "2025-07-01 10:00:00", 2)
+        later = _readings("a", "2025-07-01 10:10:00", 1)
+        b = _readings("b", "2025-07-01 10:00:00", 1)
+        df = pd.concat([a, later, b], ignore_index=True)
+        self.assertEqual(trip_ids(df, gap_s=300).tolist(), [1, 1, 2, 3])
+
+    def test_cut_keeps_each_trip_from_its_first_to_its_last_junction(self):
+        trip = _readings("a", "2025-07-01 10:00:00", 31)   # 3 km northwards
+        kept = cut_at_junctions(trip, _junctions_at(trip, [1, 3, 27, 29]), min_m=50, snap_m=10, gap_s=300)
+        self.assertEqual(kept.index.tolist(), list(range(1, 30)))
+
+    def test_cut_ignores_junctions_closer_than_the_minimum_distance_to_a_trip_end(self):
+        trip = _readings("a", "2025-07-01 10:00:00", 31)
+        kept = cut_at_junctions(trip, _junctions_at(trip, [1, 3, 27, 29]), min_m=150, snap_m=10, gap_s=300)
+        self.assertEqual(kept.index.tolist(), list(range(3, 28)))
+
+    def test_cut_drops_trips_that_pass_no_junction(self):
+        trip = _readings("a", "2025-07-01 10:00:00", 31)
+        kept = cut_at_junctions(trip, np.array([[LAT0 + 1.0, LON0]]), min_m=50, snap_m=10, gap_s=300)
+        self.assertTrue(kept.empty)
+
+    def test_cut_keeps_other_trips_passing_a_trip_start(self):
+        home_trip = _readings("a", "2025-07-01 10:00:00", 31)
+        passing = _readings("b", "2025-07-02 10:00:00", 31, lat0=LAT0 - 15 * STEP_LAT)   # passes the start of "a"
+        df = pd.concat([home_trip, passing], ignore_index=True)
+        kept = cut_at_junctions(df, _junctions_at(df, [1, 29, 32, 60]), min_m=50, snap_m=10, gap_s=300)
+        self.assertNotIn(0, kept.index)    # start of "a"
+        self.assertIn(46, kept.index)      # "b" at the same place
+
+
 class PublishTest(unittest.TestCase):
     def test_anonymise_keeps_only_date_and_rounded_position_in_sorted_order(self):
         df = _readings("a", "2025-07-01 23:59:58", 2).iloc[::-1]
@@ -64,7 +120,7 @@ class PublishTest(unittest.TestCase):
 
 class PipelineTest(unittest.TestCase):
     def setUp(self):
-        """Inputs for one 3 km car trip."""
+        """Inputs for one 3 km car trip with junctions 100 m after its start and 100 m before its end."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
@@ -77,15 +133,22 @@ class PipelineTest(unittest.TestCase):
         raw.to_csv(self.tmp / "raw" / "street.csv", index=False)
         crawled = pd.read_csv(self.tmp / "raw" / "street.csv")[["lat", "lon"]]   # parsed like the OSM pipeline does
         crawled.assign(distance=1.0).to_parquet(self.tmp / "roads.parquet")
+        points = list(zip(car["latitude"], car["longitude"]))
+        side = (LAT0, LON0 + 0.001)
+        ways = [_way(1, "primary", points), _way(2, "residential", [points[1], side]),
+                _way(3, "residential", [points[29], side])]
+        (self.tmp / "payloads").mkdir()
+        (self.tmp / "payloads" / "batch.json").write_text(json.dumps({"points": [], "elements": ways}))
 
-    def test_sample_holds_moving_car_readings_and_writes_all_files(self):
+    def test_sample_holds_moving_car_readings_between_the_junctions_and_writes_all_files(self):
         settings = config.SampleConfig()
         paths = config.SamplePaths(raw_dir=self.tmp / "raw", road_locations=self.tmp / "roads.parquet",
-                                   output_dir=self.tmp / "out")
+                                   payload_dir=self.tmp / "payloads", output_dir=self.tmp / "out")
         sample, counts = build_visualisation_sample(settings, paths)
         csv_path, summary_path = write_sample(sample, counts, settings, paths)
         self.assertEqual(counts["car_readings"], 31)
-        self.assertEqual(len(sample), 30)   # all but the slow one
+        self.assertEqual(counts["cut_at_junctions"], 29)
+        self.assertEqual(len(sample), 28)   # readings 1 to 29, one too slow
         self.assertEqual(csv_path.name, "road_quality_points.csv")
         self.assertEqual(pd.read_csv(csv_path).columns.tolist(), config.OUTPUT_COLUMNS)
         summary = json.loads(summary_path.read_text())
