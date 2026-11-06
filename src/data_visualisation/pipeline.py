@@ -1,0 +1,49 @@
+# Copyright (c) 2026 InfAI (CC SES)
+"""Runs the steps in order and writes the sample with a summary of what each step removed."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+import json
+from pathlib import Path
+
+import pandas as pd
+
+from src.data_visualisation import config
+from src.data_visualisation.area import on_car_roads, within_radius
+from src.data_visualisation.privacy import anonymise
+from src.data_visualisation.readings import keep_moving, load_car_readings
+
+
+def build_visualisation_sample(settings: config.SampleConfig = config.SampleConfig(),
+                               paths: config.SamplePaths = config.SamplePaths()) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Return the published sample and the number of readings left after each step."""
+    rows_after_step: dict[str, int] = {}
+
+    def _step(name: str, kept_readings: pd.DataFrame) -> pd.DataFrame:
+        rows_after_step[name] = len(kept_readings)
+        return kept_readings
+
+    readings = _step("car_readings", load_car_readings(paths.raw_dir))
+    readings = _step("moving", keep_moving(readings))
+    readings = _step("within_radius", within_radius(readings, settings.centre_lat, settings.centre_lon,
+                                                    settings.radius_km))
+    readings = _step("on_car_roads", on_car_roads(readings, paths.road_locations, settings.max_road_distance_m))
+    sample = anonymise(readings, settings.coordinate_decimals)
+    return sample, rows_after_step
+
+
+def write_sample(sample: pd.DataFrame, rows_after_step: dict[str, int], settings: config.SampleConfig,
+                 paths: config.SamplePaths = config.SamplePaths()) -> list[Path]:
+    """Write the sample CSV and a JSON summary of settings and row counts.
+
+    Returns the paths of the CSV and of the summary.
+    """
+    paths.output_dir.mkdir(parents=True, exist_ok=True)
+    sample_file = paths.output_dir / config.SAMPLE_FILE
+    sample.to_csv(sample_file, index=False)
+
+    summary_file = paths.output_dir / config.SUMMARY_FILE
+    summary = {"settings": asdict(settings), "rows_after_step": rows_after_step}
+    summary_file.write_text(json.dumps(summary, indent=2) + "\n")
+    return [sample_file, summary_file]
