@@ -89,14 +89,18 @@ Some streets stay too telling even after the junction cut, for example the stree
 
 The output is written to `output_dir`, by default `data/data_visualisation/output/`.
 
-`road_quality_points.csv` holds one row per published reading:
+`road_quality_points_en.csv` and `road_quality_points_de.csv` hold the same rows, one per published reading, with English and German column names:
 
-| Column | Meaning |
-|---|---|
-| `date` | Day of the measurement (`YYYY-MM-DD`). The time of day is removed. |
-| `latitude`, `longitude` | Position, rounded to `coordinate_decimals` (5 decimals, about 1 m). |
-| `label_continuous` | Raw regression output of the winning model. It can lie slightly outside 0 to 2. |
-| `label_discrete` | Class from `label_continuous` with the evaluation thresholds: `0` good (< 0.5), `1` medium (< 1.5), `2` bad. |
+| Column (`en`) | Column (`de`) | Meaning |
+|---|---|---|
+| `date` | `Datum` | Day of the measurement (`YYYY-MM-DD`). The time of day is removed. |
+| `latitude`, `longitude` | `Breitengrad`, `Längengrad` | Position, rounded to `coordinate_decimals` (5 decimals, about 1 m). |
+| `label_continuous` | `Kontinuierliches Label` | Raw regression output of the winning model. It can lie slightly outside 0 to 2. |
+| `label_discrete` | `Diskretes Label` | Class from `label_continuous` with the evaluation thresholds: `0` good (< 0.5), `1` medium (< 1.5), `2` bad. |
+
+- **Column names.** `COLUMN_NAMES` in `config.py` maps every published column to its name per language. A language added there gets its own file, `road_quality_points_<language>.csv`.
+- **Same format.** Only the column names differ. Both files are UTF-8 and use commas as separators and points as decimal marks, so map tools read them alike.
+- **kepler.gl.** kepler.gl places points by itself only for English coordinate names such as `latitude` and `longitude`. For the German file, pick `Breitengrad` and `Längengrad` in the point layer by hand.
 
 The rows are sorted by class from good to bad, then by date and position, so their order no longer follows the drives.
 

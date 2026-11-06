@@ -167,6 +167,12 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(out["date"].tolist(), ["2025-07-01", "2025-07-01"])
         self.assertEqual(out["latitude"].tolist(), sorted(np.round(df["latitude"], 5)))
 
+    def test_every_language_names_every_published_column_once(self):
+        for language, names in config.COLUMN_NAMES.items():
+            with self.subTest(language=language):
+                self.assertEqual(set(names), set(config.OUTPUT_COLUMNS))
+                self.assertEqual(len(set(names.values())), len(config.OUTPUT_COLUMNS))
+
     def test_anonymise_puts_good_first_and_bad_last_so_bad_is_drawn_on_top(self):
         df = _readings("a", "2025-07-01 10:00:00", 3).assign(label_continuous=[1.7, 0.2, 1.0], label_discrete=[2, 0, 1])
         self.assertEqual(anonymise(df, decimals=5)["label_discrete"].tolist(), [0, 1, 2])
@@ -219,13 +225,16 @@ class PipelineTest(unittest.TestCase):
                                    payload_dir=self.tmp / "payloads", excluded_areas=self.areas,
                                    winner_model=self.model_dir, output_dir=self.tmp / "out")
         sample, counts = build_visualisation_sample(settings, paths)
-        csv_path, summary_path = write_sample(sample, counts, settings, paths)
+        *csv_paths, summary_path = write_sample(sample, counts, settings, paths)
         self.assertEqual(counts["car_readings"], 31)
         self.assertEqual(counts["cut_at_junctions"], 29)
         self.assertEqual(counts["outside_excluded_areas"], counts["single_pass"] - 1)
         self.assertEqual(len(sample), 27)   # readings 1 to 29, one too slow, one excluded
-        self.assertEqual(csv_path.name, "road_quality_points.csv")
-        self.assertEqual(pd.read_csv(csv_path).columns.tolist(), config.OUTPUT_COLUMNS)
+        english, german = (pd.read_csv(path) for path in csv_paths)
+        self.assertEqual([path.name for path in csv_paths], ["road_quality_points_en.csv", "road_quality_points_de.csv"])
+        self.assertEqual(english.columns.tolist(), config.OUTPUT_COLUMNS)
+        self.assertEqual(german.columns.tolist(), [config.COLUMN_NAMES["de"][c] for c in config.OUTPUT_COLUMNS])
+        self.assertTrue(german.set_axis(english.columns, axis=1).equals(english))
         summary = json.loads(summary_path.read_text())
         self.assertEqual(summary["rows_after_step"], counts)
         self.assertEqual(summary["winner_run_id"], "run1")

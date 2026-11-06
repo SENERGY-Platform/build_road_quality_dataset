@@ -51,16 +51,20 @@ def build_visualisation_sample(settings: config.SampleConfig = config.SampleConf
 
 def write_sample(sample: pd.DataFrame, rows_after_step: dict[str, int], settings: config.SampleConfig,
                  paths: config.SamplePaths = config.SamplePaths()) -> list[Path]:
-    """Write the sample CSV and a JSON summary of model, settings and row counts.
+    """Write the sample once per language in COLUMN_NAMES and a JSON summary of model, settings and row counts.
 
-    Returns the paths of the CSV and of the summary.
+    The CSVs differ only in their column names. Returns the paths of the CSVs, then of the summary.
     """
     paths.output_dir.mkdir(parents=True, exist_ok=True)
-    sample_file = paths.output_dir / config.SAMPLE_FILE
-    sample.to_csv(sample_file, index=False)
+    written_files = []
+    for language, column_names in config.COLUMN_NAMES.items():
+        sample_file = paths.output_dir / config.SAMPLE_FILE.format(language=language)
+        sample.rename(columns=column_names).to_csv(sample_file, index=False)
+        written_files.append(sample_file)
 
     summary_file = paths.output_dir / config.SUMMARY_FILE
     summary = {"winner_run_id": winner_run_id(paths.winner_model), "settings": asdict(settings),
                "rows_after_step": rows_after_step}
     summary_file.write_text(json.dumps(summary, indent=2) + "\n")
-    return [sample_file, summary_file]
+    written_files.append(summary_file)
+    return written_files

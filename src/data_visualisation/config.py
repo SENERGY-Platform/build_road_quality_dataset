@@ -12,9 +12,16 @@ from src.ds_building.open_street_map_data.api.parameter_settings import (HIGHWAY
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OSM_STEPS_DIR = PROJECT_ROOT / "data" / "open_street_map" / "label_steps"
 
-SAMPLE_FILE = "road_quality_points.csv"
+SAMPLE_FILE = "road_quality_points_{language}.csv"
 SUMMARY_FILE = "road_quality_points_summary.json"
 OUTPUT_COLUMNS = ["date", "latitude", "longitude", "label_continuous", "label_discrete"]
+# Published column name per language; one sample CSV is written per language. A new language needs a name
+# for every column in OUTPUT_COLUMNS.
+COLUMN_NAMES = {
+    "en": {column: column for column in OUTPUT_COLUMNS},
+    "de": {"date": "Datum", "latitude": "Breitengrad", "longitude": "Längengrad",
+           "label_continuous": "Kontinuierliches Label", "label_discrete": "Diskretes Label"},
+}
 
 # (lat, lon) of Leipzig's market square in the historic city centre; the default centre of the sample area.
 LEIPZIG_MARKET_SQUARE = (51.3405, 12.3747)
