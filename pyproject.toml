@@ -12,7 +12,7 @@ dependencies = [
     "pyproj>=3.4.0",
     "ray[client]==2.55.0",
     "requests==2.34.2",
-    "scikit-learn==1.4.2",
+    "scikit-learn==1.5.0",
     "scipy==1.11.4",
     "shapely>=2.0.0",
     "torch==2.2.2",
